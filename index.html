@@ -1,0 +1,2029 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>S.I.P. LOMAS — Centro de Operaciones y Carga de Guardia en Comisaría</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet CSS & JS (sin atributos integrity que puedan bloquearse en iframes) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            tactical: {
+              950: '#06090f',
+              900: '#0b111e',
+              800: '#131c31',
+              700: '#1e293b',
+            }
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #06090f;
+      color: #f8fafc;
+      font-family: 'Inter', sans-serif;
+    }
+
+    /* Altura explícita obligatoria para evitar mapa en blanco */
+    #map-wrapper {
+      position: relative;
+      width: 100%;
+      flex: 1 0 auto;
+      height: clamp(320px, 58vh, 680px);
+      min-height: 320px;
+    }
+
+    #map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background-color: #090d16 !important;
+      z-index: 10;
+    }
+
+    #register-drawer {
+      height: 100vh;
+      height: 100dvh;
+    }
+
+    .leaflet-container {
+      background: #090d16 !important;
+      font-family: 'Inter', sans-serif !important;
+    }
+
+    /* Keep the heat layer's colors intact while darkening OpenStreetMap tiles. */
+    #map .leaflet-tile {
+      filter: invert(1) hue-rotate(180deg) brightness(0.82) saturate(0.65);
+    }
+
+    /* Controles flotantes del mapa de calor híbrido */
+    .heat-glass-panel {
+      background: rgba(11, 17, 30, 0.88);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(51, 65, 85, 0.85);
+      box-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.78);
+    }
+
+    .heat-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 5px;
+      border-radius: 999px;
+      background: #1e293b;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .heat-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #22d3ee;
+      border: 2px solid #06090f;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.65);
+      cursor: pointer;
+      transition: transform 0.15s ease;
+    }
+
+    .heat-range::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+
+    .heat-range::-moz-range-thumb {
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #22d3ee;
+      border: 2px solid #06090f;
+      box-shadow: 0 0 8px rgba(34, 211, 238, 0.65);
+      cursor: pointer;
+    }
+
+    .hex-count-icon,
+    .corridor-label-icon {
+      background: transparent !important;
+      border: none !important;
+    }
+
+    .leaflet-popup-content-wrapper,
+    .leaflet-popup-tip {
+      background: #0f172a !important;
+      color: #f1f5f9 !important;
+      border: 1px solid #334155;
+      box-shadow: 0 12px 28px -5px rgba(0, 0, 0, 0.85);
+      border-radius: 0.65rem;
+    }
+
+    .leaflet-popup-close-button {
+      color: #94a3b8 !important;
+    }
+
+    /* Scrollbars discretas */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0b111e;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #1e293b;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #334155;
+    }
+
+    @media (max-width: 359px) {
+      #map-pick-banner {
+        max-width: calc(100% - 1rem);
+        white-space: normal;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-tactical-950 text-slate-100 selection:bg-cyan-500/30">
+
+  <!-- BARRA SUPERIOR INSTITUCIONAL -->
+  <header class="sticky top-0 z-[1000] bg-tactical-900/95 backdrop-blur-md border-b border-slate-800 px-4 py-2.5 shadow-lg">
+    <div class="max-w-[1700px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      
+      <!-- Identidad Institucional -->
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/40 flex items-center justify-center text-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.2)]">
+          <i data-lucide="shield-alert" class="w-6 h-6"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="font-bold text-sm sm:text-base lg:text-lg tracking-tight text-white">
+              S.I.P. LOMAS <span class="text-slate-400 font-normal hidden sm:inline">— Centro de Operaciones y Carga de Guardia en Comisaría</span>
+            </h1>
+            <span class="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-400 bg-emerald-950/70 border border-emerald-800/60 px-2 py-0.5 rounded-full">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> GUARDIA EN LÍNEA
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-400 font-mono">Jefatura Departamental Lomas de Zamora • Inteligencia Criminal y Prevención Operativa</p>
+        </div>
+      </div>
+
+      <!-- Botón Principal de Carga de Guardia + Reloj -->
+      <div class="flex items-center gap-3 sm:gap-4">
+        <button id="btn-open-register" type="button" onclick="toggleRegisterDrawer(true)" class="flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white shadow-[0_0_20px_rgba(6,182,212,0.35)] border border-cyan-400/30 active:scale-[0.98]">
+          <i data-lucide="file-plus-2" class="w-4 h-4"></i>
+          <span>+ Registrar Parte / Incidente</span>
+        </button>
+
+        <div class="hidden xl:flex items-center text-right font-mono border-l border-slate-800 pl-4">
+          <div>
+            <div id="live-clock" class="text-sm font-bold text-slate-200">--:--:--</div>
+            <div class="text-[10px] text-slate-500 uppercase tracking-wider">Partido de Lomas de Zamora</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL DE 3 COLUMNAS (FILTROS | MAPA | PANEL TÁCTICO) -->
+  <main class="flex-1 max-w-[1700px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+
+    <!-- COLUMNA IZQUIERDA (3 cols): FILTROS DE INTELIGENCIA TÁCTICA -->
+    <aside class="xl:col-span-3 bg-tactical-900 border border-slate-800 rounded-xl p-4 shadow-xl flex flex-col gap-3.5">
+      <div class="flex items-center justify-between border-b border-slate-800 pb-2.5">
+        <div class="flex items-center gap-2 text-cyan-400 font-semibold text-xs uppercase tracking-wider">
+          <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+          <span>Filtros de Análisis</span>
+        </div>
+        <button type="button" onclick="resetFilters()" class="text-xs text-slate-400 hover:text-cyan-400 underline transition">Restablecer</button>
+      </div>
+
+      <!-- Filtro Localidad / Barrio -->
+      <div>
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1">Localidad / Barrio</label>
+        <select id="filter-barrio" onchange="applyFilters()" class="w-full bg-tactical-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+          <option value="TODOS">Todas las localidades</option>
+          <option value="Lomas Centro">Lomas Centro</option>
+          <option value="Banfield">Banfield</option>
+          <option value="Temperley">Temperley</option>
+          <option value="Llavallol">Llavallol</option>
+          <option value="Ing. Budge">Ing. Budge</option>
+          <option value="Fiorito">Fiorito</option>
+        </select>
+      </div>
+
+      <!-- Filtro Comisaría (1ª a 10ª) -->
+      <div>
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1">Comisaría Interviniente</label>
+        <select id="filter-comisaria" onchange="applyFilters()" class="w-full bg-tactical-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+          <option value="TODAS">Todas (Cra. 1ª a 10ª)</option>
+          <option value="Comisaría 1ª Lomas Centro">Comisaría 1ª Lomas Centro</option>
+          <option value="Comisaría 2ª Banfield">Comisaría 2ª Banfield</option>
+          <option value="Comisaría 3ª Temperley">Comisaría 3ª Temperley</option>
+          <option value="Comisaría 4ª Llavallol">Comisaría 4ª Llavallol</option>
+          <option value="Comisaría 5ª Fiorito">Comisaría 5ª Fiorito</option>
+          <option value="Comisaría 6ª San José">Comisaría 6ª San José</option>
+          <option value="Comisaría 7ª Villa Centenario">Comisaría 7ª Villa Centenario</option>
+          <option value="Comisaría 8ª Villa Galicia">Comisaría 8ª Villa Galicia</option>
+          <option value="Comisaría 9ª Parque Barón">Comisaría 9ª Parque Barón</option>
+          <option value="Comisaría 10ª Ing. Budge">Comisaría 10ª Ing. Budge</option>
+        </select>
+      </div>
+
+      <!-- Filtro Modalidad Delictiva -->
+      <div>
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1">Modalidad Delictiva</label>
+        <select id="filter-tipo" onchange="applyFilters()" class="w-full bg-tactical-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-500">
+          <option value="TODOS">Todas las modalidades</option>
+          <option value="Motochorros / Arrebato">Motochorros / Arrebato</option>
+          <option value="Robo Automotor">Robo Automotor</option>
+          <option value="Entradera / Escruche">Entradera / Escruche</option>
+          <option value="Hurto / Vía Pública">Hurto / Vía Pública</option>
+          <option value="Actitud Sospechosa">Actitud Sospechosa</option>
+        </select>
+      </div>
+
+      <!-- Filtro Franja Horaria -->
+      <div>
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1">Franja Horaria</label>
+        <div class="grid grid-cols-2 gap-1.5" id="franja-buttons">
+          <button type="button" data-franja="TODAS" onclick="setFranjaFilter('TODAS')" class="franja-btn col-span-2 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-cyan-500 bg-cyan-500/20 text-cyan-300 text-center">
+            Todas las franjas (24 hs)
+          </button>
+          <button type="button" data-franja="Madrugada 00-06" onclick="setFranjaFilter('Madrugada 00-06')" class="franja-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-tactical-950 text-slate-400 hover:border-slate-600 text-center">
+            Madrugada 00-06
+          </button>
+          <button type="button" data-franja="Mañana 06-12" onclick="setFranjaFilter('Mañana 06-12')" class="franja-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-tactical-950 text-slate-400 hover:border-slate-600 text-center">
+            Mañana 06-12
+          </button>
+          <button type="button" data-franja="Tarde 12-18" onclick="setFranjaFilter('Tarde 12-18')" class="franja-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-tactical-950 text-slate-400 hover:border-slate-600 text-center">
+            Tarde 12-18
+          </button>
+          <button type="button" data-franja="Noche 18-00" onclick="setFranjaFilter('Noche 18-00')" class="franja-btn px-2 py-1.5 rounded-lg text-[11px] font-medium border border-slate-800 bg-tactical-950 text-slate-400 hover:border-slate-600 text-center">
+            Noche 18-00
+          </button>
+        </div>
+      </div>
+
+      <!-- Ventana Temporal -->
+      <div>
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1">Ventana Temporal</label>
+        <div class="grid grid-cols-4 gap-1.5">
+          <button type="button" data-days="1" onclick="setDaysFilter(1)" class="days-btn px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-slate-800 bg-tactical-950 text-slate-400">24hs</button>
+          <button type="button" data-days="7" onclick="setDaysFilter(7)" class="days-btn px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-slate-800 bg-tactical-950 text-slate-400">7 días</button>
+          <button type="button" data-days="30" onclick="setDaysFilter(30)" class="days-btn active px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-cyan-500 bg-cyan-500/20 text-cyan-300">30 días</button>
+          <button type="button" data-days="9999" onclick="setDaysFilter(9999)" class="days-btn px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-slate-800 bg-tactical-950 text-slate-400">Histórico</button>
+        </div>
+      </div>
+
+      <!-- Capas de Visualización en Mapa -->
+      <div class="pt-2 border-t border-slate-800">
+        <label class="block text-[11px] font-mono uppercase text-slate-400 mb-1.5">Capas del Mapa Táctico</label>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="toggle-heat-btn" onclick="toggleLayer('heat')" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-cyan-500 bg-cyan-500/20 text-cyan-300 transition">
+            <span>🔥</span> Mapa de Calor
+          </button>
+          <button type="button" id="toggle-pins-btn" onclick="toggleLayer('pins')" class="flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-cyan-500 bg-cyan-500/20 text-cyan-300 transition">
+            <span>📍</span> Pines Exactos
+          </button>
+        </div>
+      </div>
+
+      <!-- Leyenda de Referencia por Modalidad -->
+      <div class="mt-auto bg-tactical-950/80 border border-slate-800/80 rounded-lg p-3 space-y-1.5">
+        <span class="block text-[10px] font-mono uppercase text-slate-400">Referencias de Pines</span>
+        <div class="grid grid-cols-2 gap-1 text-[11px] text-slate-300">
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-red-500"></span> Motochorros</div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-orange-500"></span> Robo Automotor</div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span> Entradera</div>
+          <div class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-purple-400"></span> Hurto Vía Púb.</div>
+          <div class="flex items-center gap-1.5 col-span-2"><span class="w-2.5 h-2.5 rounded-full bg-cyan-400"></span> Actitud Sospechosa / Merodeo</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- COLUMNA CENTRAL (5 cols): MAPA INTERACTIVO DE LOMAS DE ZAMORA -->
+    <section class="xl:col-span-5 bg-tactical-900 border border-slate-800 rounded-xl overflow-hidden shadow-2xl flex flex-col min-h-[360px] xl:min-h-[520px]">
+      
+      <!-- Barra superior del Mapa -->
+      <div class="px-3.5 py-2.5 bg-tactical-950 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 text-xs font-mono text-slate-300">
+          <i data-lucide="map" class="w-4 h-4 text-cyan-400"></i>
+          <span>MAPA DE CALOR DELICTIVO — LOMAS DE ZAMORA</span>
+        </div>
+        <div class="flex items-center gap-2 text-[10px] font-mono">
+          <span class="text-slate-400">Intensidad:</span>
+          <span id="heat-legend-low" class="text-cyan-400">Baja</span>
+          <div id="heat-legend-bar" class="w-20 h-2 rounded-full" style="background: linear-gradient(90deg, #06b6d4 0%, #10b981 33%, #f59e0b 66%, #ef4444 100%);"></div>
+          <span id="heat-legend-high" class="text-red-400 font-bold">Alta</span>
+        </div>
+      </div>
+
+      <!-- Contenedor Explícito del Mapa -->
+      <div id="map-wrapper" class="flex-1">
+        <!-- Banner activo cuando el usuario está seleccionando esquina en el mapa -->
+        <div id="map-pick-banner" class="hidden absolute top-14 left-1/2 -translate-x-1/2 z-[800] bg-cyan-950/95 border border-cyan-400 text-cyan-100 px-3.5 py-1.5 rounded-full text-xs font-semibold shadow-2xl flex items-center gap-2 whitespace-nowrap">
+          <i data-lucide="crosshair" class="w-4 h-4 text-cyan-400 animate-spin"></i>
+          <span>Hacé clic en el mapa para fijar la esquina del parte</span>
+        </div>
+
+        <!-- Selector flotante de Modo Híbrido (Superior Derecha) -->
+        <div id="heat-mode-bar" class="absolute top-3 right-3 z-[750] heat-glass-panel rounded-xl p-1 flex items-center gap-1">
+          <button type="button" data-heat-mode="smooth" onclick="setHeatMode('smooth')" class="heat-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 bg-cyan-500/25 text-cyan-300 border border-cyan-500/60">
+            <span>Calor Suave</span>
+          </button>
+          <button type="button" data-heat-mode="hex" onclick="setHeatMode('hex')" class="heat-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 text-slate-300 hover:text-white border border-transparent">
+            <span>Hexágonos</span>
+          </button>
+          <button type="button" data-heat-mode="corridors" onclick="setHeatMode('corridors')" class="heat-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 text-slate-300 hover:text-white border border-transparent">
+            <span>Corredores</span>
+          </button>
+        </div>
+
+        <!-- Panel flotante de Ajustes en Tiempo Real (Inferior Izquierda) -->
+        <div id="heat-controls-panel" class="absolute bottom-3 left-3 z-[750] heat-glass-panel rounded-xl w-[236px] max-w-[calc(100%-1.5rem)] overflow-hidden transition-all">
+          <div class="px-3 py-2 flex items-center justify-between border-b border-slate-800/80">
+            <button type="button" onclick="toggleHeatControlsPanel()" class="flex items-center gap-1.5 text-[11px] font-mono font-semibold text-cyan-300 hover:text-cyan-200 transition">
+              <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+              <span>Ajustes de Calor</span>
+              <span id="heat-panel-chevron" class="text-slate-400 text-[10px]">▾</span>
+            </button>
+            <button type="button" onclick="resetHeatSettings()" class="text-[10px] font-mono text-slate-400 hover:text-cyan-300 transition">Reset</button>
+          </div>
+
+          <div id="heat-controls-body" class="p-3 space-y-2.5">
+            <!-- Radio / Escala -->
+            <div>
+              <div class="flex items-center justify-between text-[10px] font-mono mb-1">
+                <span class="text-slate-400 uppercase" id="heat-radius-label">Radio / Zona</span>
+                <span id="heat-radius-val" class="text-cyan-300 font-bold">450 m</span>
+              </div>
+              <input id="heat-radius-slider" type="range" min="180" max="900" step="30" value="450" oninput="updateHeatSetting('radiusMeters', this.value)" class="heat-range" />
+            </div>
+
+            <!-- Opacidad -->
+            <div>
+              <div class="flex items-center justify-between text-[10px] font-mono mb-1">
+                <span class="text-slate-400 uppercase">Opacidad</span>
+                <span id="heat-opacity-val" class="text-cyan-300 font-bold">82%</span>
+              </div>
+              <input id="heat-opacity-slider" type="range" min="25" max="100" step="1" value="82" oninput="updateHeatSetting('opacity', this.value)" class="heat-range" />
+            </div>
+
+            <!-- Intensidad -->
+            <div>
+              <div class="flex items-center justify-between text-[10px] font-mono mb-1">
+                <span class="text-slate-400 uppercase">Intensidad</span>
+                <span id="heat-intensity-val" class="text-cyan-300 font-bold">1.1x</span>
+              </div>
+              <input id="heat-intensity-slider" type="range" min="50" max="220" step="5" value="110" oninput="updateHeatSetting('intensity', this.value)" class="heat-range" />
+            </div>
+
+            <!-- Paleta de Colores -->
+            <div class="pt-1 border-t border-slate-800/80">
+              <span class="block text-[10px] font-mono uppercase text-slate-400 mb-1.5">Paleta Cromática</span>
+              <div class="grid grid-cols-3 gap-1">
+                <button type="button" data-palette="thermal" onclick="setHeatPalette('thermal')" class="heat-palette-btn px-1.5 py-1 rounded text-[10px] font-mono border border-cyan-500/70 bg-cyan-500/20 text-cyan-200 transition">Térmica</button>
+                <button type="button" data-palette="tactical" onclick="setHeatPalette('tactical')" class="heat-palette-btn px-1.5 py-1 rounded text-[10px] font-mono border border-slate-700 bg-tactical-950/70 text-slate-400 hover:text-white transition">Táctica</button>
+                <button type="button" data-palette="crimson" onclick="setHeatPalette('crimson')" class="heat-palette-btn px-1.5 py-1 rounded text-[10px] font-mono border border-slate-700 bg-tactical-950/70 text-slate-400 hover:text-white transition">Carmesí</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="map"></div>
+      </div>
+    </section>
+
+    <!-- COLUMNA DERECHA (4 cols): KPIS + TOP 3 PUNTOS CRÍTICOS + LIBRO DE GUARDIA DIGITAL -->
+    <aside class="xl:col-span-4 flex flex-col gap-4">
+
+      <!-- 3 Tarjetas KPI Resumen -->
+      <div class="grid grid-cols-1 min-[420px]:grid-cols-3 gap-2.5">
+        <div class="bg-tactical-900 border border-slate-800 rounded-xl p-3">
+          <span class="text-[10px] font-mono uppercase text-slate-400 block">Partes Filtrados</span>
+          <span id="kpi-total" class="text-2xl font-bold font-mono text-white mt-1 block">0</span>
+        </div>
+
+        <div class="bg-tactical-900 border border-slate-800 rounded-xl p-3 min-w-0">
+          <span class="text-[10px] font-mono uppercase text-slate-400 block">Modalidad Predom.</span>
+          <span id="kpi-modalidad" class="text-xs sm:text-sm font-bold text-red-400 mt-1.5 block truncate">-</span>
+        </div>
+
+        <div class="bg-tactical-900 border border-slate-800 rounded-xl p-3 min-w-0">
+          <span class="text-[10px] font-mono uppercase text-slate-400 block">Franja Crítica</span>
+          <span id="kpi-franja" class="text-xs sm:text-sm font-bold text-amber-400 mt-1.5 block truncate">-</span>
+        </div>
+      </div>
+
+      <!-- Top 3 Puntos Críticos — Sugerencia de Despliegue Preventivo -->
+      <div class="bg-tactical-900 border border-amber-500/30 rounded-xl p-4 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <div class="flex min-w-0 items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider">
+            <i data-lucide="crosshair" class="w-4 h-4"></i>
+            <span>Top 3 Puntos Críticos — Despliegue Preventivo</span>
+          </div>
+          <span class="text-[10px] font-mono text-amber-300/80 bg-amber-950/60 px-2 py-0.5 rounded border border-amber-700/40">ORDEN DEL DÍA</span>
+        </div>
+        <p class="text-[11px] text-slate-400 mb-3">Intersecciones prioritarias para consigna o patrullaje preventivo según filtros:</p>
+        <div id="top-hotspots-list" class="space-y-2">
+          <!-- Dinámico -->
+        </div>
+      </div>
+
+      <!-- Libro de Guardia Digital -->
+      <div class="bg-tactical-900 border border-slate-800 rounded-xl p-4 shadow-lg flex-1 flex flex-col min-h-[280px]">
+        <div class="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-3">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-cyan-400 animate-pulse"></span>
+            <h2 class="text-xs font-mono font-bold uppercase tracking-wider text-slate-200">Libro de Guardia Digital</h2>
+          </div>
+          <span id="feed-count-label" class="text-[11px] font-mono text-slate-400">0 registros</span>
+        </div>
+
+        <div id="live-feed-container" class="space-y-2.5 overflow-y-auto max-h-[340px] pr-1">
+          <!-- Renderizado dinámico -->
+        </div>
+      </div>
+
+    </aside>
+  </main>
+
+  <!-- DRAWER DESLIZABLE: + REGISTRAR PARTE / INCIDENTE (GUARDIA EN COMISARÍA) -->
+  <div id="register-drawer-backdrop" onclick="toggleRegisterDrawer(false)" class="hidden fixed inset-0 bg-slate-950/65 backdrop-blur-[2px] z-[1100]"></div>
+
+  <aside id="register-drawer" class="fixed top-0 right-0 h-full w-full max-w-[470px] bg-tactical-900 border-l-2 border-cyan-500/50 shadow-[-20px_0_50px_rgba(0,0,0,0.85)] z-[1200] transform translate-x-full transition-transform duration-300 flex flex-col">
+    
+    <!-- Header Drawer -->
+    <div class="p-4 border-b border-slate-800 bg-tactical-950 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-lg bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+          <i data-lucide="file-badge" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <span class="text-[10px] font-mono uppercase tracking-widest text-cyan-400 block">Guardia en Comisaría • Carga Oficial</span>
+          <h2 class="text-base font-bold text-white">Registrar Parte / Incidente</h2>
+        </div>
+      </div>
+      <button type="button" onclick="toggleRegisterDrawer(false)" class="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+        <i data-lucide="x" class="w-5 h-5"></i>
+      </button>
+    </div>
+
+    <!-- Formulario Institucional -->
+    <form id="station-register-form" onsubmit="submitStationReport(event)" class="flex-1 overflow-y-auto p-4 space-y-4">
+      
+      <!-- 1. Sumario, Legajo y Comisaría -->
+      <div class="bg-tactical-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div class="flex items-center gap-2 text-xs font-mono font-bold text-cyan-400 uppercase">
+          <i data-lucide="building-2" class="w-3.5 h-3.5"></i>
+          <span>1. Datos de Dependencia y Guardia</span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">N° DE SUMARIO / PARTE *</label>
+            <input type="text" id="reg-sumario" required placeholder="LP-2026-0842" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-amber-300 focus:border-cyan-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">LEGAJO OFICIAL DE GUARDIA *</label>
+            <input type="text" id="reg-legajo" required value="Leg. 44.812" placeholder="Ej: Leg. 44.812" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-cyan-300 focus:border-cyan-500 focus:outline-none" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">COMISARÍA INTERVINIENTE *</label>
+          <select id="reg-comisaria" onchange="syncComisariaDefaultZone()" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none">
+            <option value="Comisaría 1ª Lomas Centro|Lomas Centro|-34.7609|-58.4067">Comisaría 1ª Lomas Centro</option>
+            <option value="Comisaría 2ª Banfield|Banfield|-34.7429|-58.3958">Comisaría 2ª Banfield</option>
+            <option value="Comisaría 3ª Temperley|Temperley|-34.7778|-58.3965">Comisaría 3ª Temperley</option>
+            <option value="Comisaría 4ª Llavallol|Llavallol|-34.7985|-58.4235">Comisaría 4ª Llavallol</option>
+            <option value="Comisaría 5ª Fiorito|Fiorito|-34.7125|-58.4365">Comisaría 5ª Fiorito</option>
+            <option value="Comisaría 6ª San José|Temperley|-34.7640|-58.3620">Comisaría 6ª San José</option>
+            <option value="Comisaría 7ª Villa Centenario|Banfield|-34.7385|-58.4255">Comisaría 7ª Villa Centenario</option>
+            <option value="Comisaría 8ª Villa Galicia|Temperley|-34.7685|-58.3740">Comisaría 8ª Villa Galicia</option>
+            <option value="Comisaría 9ª Parque Barón|Lomas Centro|-34.7695|-58.4310">Comisaría 9ª Parque Barón</option>
+            <option value="Comisaría 10ª Ing. Budge|Ing. Budge|-34.7310|-58.4585">Comisaría 10ª Ing. Budge</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- 2. Ubicación Georreferenciada -->
+      <div class="bg-tactical-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div class="flex items-center justify-between">
+          <div class="flex items-center gap-2 text-xs font-mono font-bold text-cyan-400 uppercase">
+            <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+            <span>2. Ubicación del Hecho</span>
+          </div>
+          <span id="reg-coords-badge" class="text-[11px] font-mono text-emerald-400 bg-emerald-950/70 px-2 py-0.5 rounded border border-emerald-800/50">-34.7609, -58.4067</span>
+        </div>
+
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-cyan-950/35 border border-cyan-500/30 rounded-lg p-2.5">
+          <span class="text-[11px] text-cyan-200 leading-tight">Modo activo: podés hacer clic directo en el mapa para capturar la esquina exacta.</span>
+          <button type="button" onclick="activateMapPickMode()" class="px-2.5 py-1.5 rounded bg-cyan-600 hover:bg-cyan-500 text-white text-[11px] font-semibold flex-shrink-0 transition">
+            Seleccionar esquina en el mapa
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">LOCALIDAD / BARRIO *</label>
+            <select id="reg-barrio" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none">
+              <option value="Lomas Centro">Lomas Centro</option>
+              <option value="Banfield">Banfield</option>
+              <option value="Temperley">Temperley</option>
+              <option value="Llavallol">Llavallol</option>
+              <option value="Ing. Budge">Ing. Budge</option>
+              <option value="Fiorito">Fiorito</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">INTERSECCIÓN RÁPIDA</label>
+            <select id="reg-preset-corner" onchange="applyPresetCorner()" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none">
+              <option value="">-- Elegir esquina --</option>
+              <option value="-34.7609|-58.4067|Lomas Centro|Av. H. Yrigoyen y Laprida">Av. H. Yrigoyen y Laprida</option>
+              <option value="-34.7624|-58.4015|Lomas Centro|Av. Meeks y Garibaldi">Av. Meeks y Garibaldi</option>
+              <option value="-34.7429|-58.3958|Banfield|Estación Banfield (Maipú y Alsina)">Estación Banfield</option>
+              <option value="-34.7778|-58.3965|Temperley|Estación Temperley (Yrigoyen y Eva Perón)">Estación Temperley</option>
+              <option value="-34.7685|-58.3740|Temperley|Av. Eva Perón y Pasco">Av. Eva Perón y Pasco</option>
+              <option value="-34.7985|-58.4235|Llavallol|Llavallol Centro (Antártida Arg. y Doyhenard)">Llavallol Centro</option>
+              <option value="-34.7310|-58.4585|Ing. Budge|Camino Negro y Recondo">Camino Negro y Recondo</option>
+              <option value="-34.7125|-58.4365|Fiorito|Camino Negro y Murature (Fiorito)">Camino Negro y Murature</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">CALLE / INTERSECCIÓN EXACTA *</label>
+          <input type="text" id="reg-interseccion" required value="Av. H. Yrigoyen y Laprida" placeholder="Ej: Av. Meeks y Garibaldi" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none" />
+        </div>
+      </div>
+
+      <!-- 3. Modalidad, Tags rápidos, Fecha/Hora y Síntesis -->
+      <div class="bg-tactical-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+        <div class="flex items-center gap-2 text-xs font-mono font-bold text-cyan-400 uppercase">
+          <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i>
+          <span>3. Modalidad Delictiva y Síntesis</span>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">MODALIDAD DELICTIVA *</label>
+          <select id="reg-tipo" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none">
+            <option value="Motochorros / Arrebato">Motochorros / Arrebato</option>
+            <option value="Robo Automotor">Robo Automotor</option>
+            <option value="Entradera / Escruche">Entradera / Escruche</option>
+            <option value="Hurto / Vía Pública">Hurto / Vía Pública</option>
+            <option value="Actitud Sospechosa">Actitud Sospechosa</option>
+          </select>
+        </div>
+
+        <!-- Tags rápidos -->
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1.5">ETIQUETAS OPERATIVAS RÁPIDAS</label>
+          <div class="flex flex-wrap gap-1.5" id="reg-tags-container">
+            <button type="button" onclick="toggleQuickTag(this)" class="quick-tag px-2.5 py-1 rounded-md text-[11px] border border-slate-700 bg-tactical-900 text-slate-300 hover:border-cyan-500 transition">Arma de fuego</button>
+            <button type="button" onclick="toggleQuickTag(this)" class="quick-tag px-2.5 py-1 rounded-md text-[11px] border border-slate-700 bg-tactical-900 text-slate-300 hover:border-cyan-500 transition">Arma blanca</button>
+            <button type="button" onclick="toggleQuickTag(this)" class="quick-tag px-2.5 py-1 rounded-md text-[11px] border border-slate-700 bg-tactical-900 text-slate-300 hover:border-cyan-500 transition">2 masculinos</button>
+            <button type="button" onclick="toggleQuickTag(this)" class="quick-tag px-2.5 py-1 rounded-md text-[11px] border border-slate-700 bg-tactical-900 text-slate-300 hover:border-cyan-500 transition">Moto oscura</button>
+            <button type="button" onclick="toggleQuickTag(this)" class="quick-tag px-2.5 py-1 rounded-md text-[11px] border border-slate-700 bg-tactical-900 text-slate-300 hover:border-cyan-500 transition">Vehículo apoyo</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">FECHA Y HORA DEL HECHO *</label>
+            <input type="datetime-local" id="reg-datetime" required onchange="autoSelectFranjaFromTime()" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs font-mono text-white focus:border-cyan-500 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-mono text-slate-400 mb-1">FRANJA HORARIA (AUTO)</label>
+            <select id="reg-franja" class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none">
+              <option value="Madrugada 00-06">Madrugada 00-06</option>
+              <option value="Mañana 06-12">Mañana 06-12</option>
+              <option value="Tarde 12-18">Tarde 12-18</option>
+              <option value="Noche 18-00">Noche 18-00</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-mono text-slate-400 mb-1">OBSERVACIONES / SÍNTESIS DEL PARTE</label>
+          <textarea id="reg-observaciones" rows="3" placeholder="Detalle breve del modus operandi, sentido de fuga, características de los autores..." class="w-full bg-tactical-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:border-cyan-500 focus:outline-none resize-none"></textarea>
+        </div>
+      </div>
+
+    </form>
+
+    <!-- Footer Drawer -->
+    <div class="p-4 border-t border-slate-800 bg-tactical-950 flex items-center gap-3">
+      <button type="button" onclick="toggleRegisterDrawer(false)" class="px-4 py-2.5 rounded-xl border border-slate-700 text-slate-300 hover:bg-slate-800 text-xs font-semibold transition">
+        Cancelar
+      </button>
+      <button type="submit" form="station-register-form" class="flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-bold text-xs sm:text-sm tracking-wide shadow-[0_0_20px_rgba(6,182,212,0.4)] flex items-center justify-center gap-2 transition-all active:scale-[0.98]">
+        <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+        <span>ASENTAR PARTE EN SISTEMA</span>
+      </button>
+    </div>
+  </aside>
+
+  <!-- NOTIFICACIÓN TOAST DE CONFIRMACIÓN -->
+  <div id="toast-alert" class="fixed left-3 right-3 bottom-3 sm:left-auto sm:right-5 sm:bottom-5 z-[2000] transform translate-y-24 opacity-0 transition-all duration-300 pointer-events-none max-w-sm w-auto sm:w-full">
+    <div class="bg-slate-900 border-l-4 border-cyan-500 border border-slate-700 rounded-xl p-4 shadow-2xl flex items-start gap-3">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/20 text-cyan-400 flex items-center justify-center flex-shrink-0 mt-0.5">
+        <i data-lucide="file-check-2" class="w-5 h-5"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-mono font-bold text-cyan-400 uppercase">Parte Asentado en Guardia</span>
+          <span class="text-[10px] font-mono text-emerald-400">EN VIVO</span>
+        </div>
+        <p id="toast-title" class="text-sm font-bold text-white mt-0.5 truncate">LP-2026-0842</p>
+        <p id="toast-desc" class="text-xs text-slate-300 mt-0.5 truncate">Comisaría 1ª Lomas Centro</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. DATASET INICIAL DE PARTES DE GUARDIA — LOMAS DE ZAMORA
+    // =========================================================================
+    let incidentsData = [
+      // Estación Temperley & Av. Eva Perón / Pasco
+      { id: 1, sumario: 'LP-2026-0835', comisaria: 'Comisaría 3ª Temperley', lat: -34.7778, lng: -58.3965, barrio: 'Temperley', interseccion: 'Estación Temperley (Av. Yrigoyen y Eva Perón)', tipo: 'Motochorros / Arrebato', franja: 'Noche 18-00', fechaHora: '11/12/2026 21:15', daysAgo: 1, oficial: 'Leg. 31.042', observaciones: '2 masculinos en moto oscura sin dominio sustraen pertenencias en parada de colectivos.', intensidad: 1.0 },
+      { id: 2, sumario: 'LP-2026-0831', comisaria: 'Comisaría 3ª Temperley', lat: -34.7785, lng: -58.3951, barrio: 'Temperley', interseccion: 'Estación Temperley — Acceso Oeste', tipo: 'Motochorros / Arrebato', franja: 'Noche 18-00', fechaHora: '10/12/2026 20:30', daysAgo: 2, oficial: 'Leg. 31.890', observaciones: 'Intimidación con arma de fuego en puente peatonal.', intensidad: 1.0 },
+      { id: 3, sumario: 'LP-2026-0824', comisaria: 'Comisaría 8ª Villa Galicia', lat: -34.7685, lng: -58.3740, barrio: 'Temperley', interseccion: 'Av. Eva Perón y Pasco', tipo: 'Robo Automotor', franja: 'Noche 18-00', fechaHora: '09/12/2026 22:10', daysAgo: 3, oficial: 'Leg. 19.455', observaciones: 'Interceptación vehicular en semáforo con vehículo de apoyo.', intensidad: 0.95 },
+      { id: 4, sumario: 'LP-2026-0818', comisaria: 'Comisaría 8ª Villa Galicia', lat: -34.7694, lng: -58.3752, barrio: 'Temperley', interseccion: 'Av. Eva Perón y Cabred', tipo: 'Motochorros / Arrebato', franja: 'Tarde 12-18', fechaHora: '07/12/2026 16:45', daysAgo: 5, oficial: 'Leg. 41.120', observaciones: 'Arrebato en zona comercial con fuga hacia Villa Galicia.', intensidad: 0.9 },
+      { id: 5, sumario: 'LP-2026-0809', comisaria: 'Comisaría 6ª San José', lat: -34.7640, lng: -58.3620, barrio: 'Temperley', interseccion: 'Av. Eva Perón y El Tala (San José)', tipo: 'Hurto / Vía Pública', franja: 'Tarde 12-18', fechaHora: '04/12/2026 15:20', daysAgo: 8, oficial: 'Leg. 28.410', observaciones: 'Sustracción de bicicleta en puerta de comercio.', intensidad: 0.8 },
+
+      // Lomas Centro (Av. H. Yrigoyen y Laprida / Av. Meeks y Garibaldi)
+      { id: 6, sumario: 'LP-2026-0840', comisaria: 'Comisaría 1ª Lomas Centro', lat: -34.7609, lng: -58.4067, barrio: 'Lomas Centro', interseccion: 'Av. H. Yrigoyen y Laprida', tipo: 'Motochorros / Arrebato', franja: 'Tarde 12-18', fechaHora: '11/12/2026 17:40', daysAgo: 1, oficial: 'Leg. 44.812', observaciones: '2 masculinos en moto oscura arrebatan celular en esquina semaforizada.', intensidad: 1.0 },
+      { id: 7, sumario: 'LP-2026-0838', comisaria: 'Comisaría 1ª Lomas Centro', lat: -34.7624, lng: -58.4015, barrio: 'Lomas Centro', interseccion: 'Av. Meeks y Garibaldi', tipo: 'Motochorros / Arrebato', franja: 'Noche 18-00', fechaHora: '11/12/2026 20:05', daysAgo: 1, oficial: 'Leg. 44.812', observaciones: 'Fuga en contramano por calle Garibaldi hacia oeste.', intensidad: 1.0 },
+      { id: 8, sumario: 'LP-2026-0829', comisaria: 'Comisaría 1ª Lomas Centro', lat: -34.7632, lng: -58.4045, barrio: 'Lomas Centro', interseccion: 'Av. Colombres y Garibaldi', tipo: 'Robo Automotor', franja: 'Noche 18-00', fechaHora: '10/12/2026 22:40', daysAgo: 2, oficial: 'Leg. 50.211', observaciones: 'Robo de vehículo particular al descender del rodado con arma de fuego.', intensidad: 0.95 },
+      { id: 9, sumario: 'LP-2026-0815', comisaria: 'Comisaría 1ª Lomas Centro', lat: -34.7592, lng: -58.4012, barrio: 'Lomas Centro', interseccion: 'España y Gorriti (Las Lomitas)', tipo: 'Hurto / Vía Pública', franja: 'Noche 18-00', fechaHora: '06/12/2026 23:15', daysAgo: 6, oficial: 'Leg. 33.104', observaciones: 'Hurto mediante descuido en zona gastronómica.', intensidad: 0.85 },
+      { id: 10, sumario: 'LP-2026-0822', comisaria: 'Comisaría 9ª Parque Barón', lat: -34.7695, lng: -58.4310, barrio: 'Lomas Centro', interseccion: 'Av. Juan XXIII y Madrid (UNLZ)', tipo: 'Actitud Sospechosa', franja: 'Noche 18-00', fechaHora: '08/12/2026 21:50', daysAgo: 4, oficial: 'Leg. 55.108', observaciones: 'Merodeo reiterado sobre paradas de colectivos del corredor universitario.', intensidad: 0.85 },
+
+      // Banfield (Estación Banfield / Larroque / Villa Centenario)
+      { id: 11, sumario: 'LP-2026-0837', comisaria: 'Comisaría 2ª Banfield', lat: -34.7429, lng: -58.3958, barrio: 'Banfield', interseccion: 'Estación Banfield (Maipú y Av. Alsina)', tipo: 'Motochorros / Arrebato', franja: 'Noche 18-00', fechaHora: '11/12/2026 19:50', daysAgo: 1, oficial: 'Leg. 22.148', observaciones: 'Arrebato en salida de andén este con fuga hacia Av. Alsina.', intensidad: 1.0 },
+      { id: 12, sumario: 'LP-2026-0833', comisaria: 'Comisaría 2ª Banfield', lat: -34.7465, lng: -58.4032, barrio: 'Banfield', interseccion: 'Av. Larroque y Carlos Croce', tipo: 'Robo Automotor', franja: 'Noche 18-00', fechaHora: '10/12/2026 21:05', daysAgo: 2, oficial: 'Leg. 27.803', observaciones: 'Sustracción de camioneta con fuga directa hacia Camino Negro.', intensidad: 0.95 },
+      { id: 13, sumario: 'LP-2026-0812', comisaria: 'Comisaría 2ª Banfield', lat: -34.7412, lng: -58.3895, barrio: 'Banfield', interseccion: 'Rincón y Gallo (Banfield Este)', tipo: 'Entradera / Escruche', franja: 'Mañana 06-12', fechaHora: '05/12/2026 08:30', daysAgo: 7, oficial: 'Leg. 22.148', observaciones: 'Intento de ingreso domiciliario al abrir portón automatizado.', intensidad: 0.9 },
+      { id: 14, sumario: 'LP-2026-0819', comisaria: 'Comisaría 7ª Villa Centenario', lat: -34.7385, lng: -58.4255, barrio: 'Banfield', interseccion: 'Martín Rodríguez y Zamora (Villa Centenario)', tipo: 'Entradera / Escruche', franja: 'Madrugada 00-06', fechaHora: '07/12/2026 03:10', daysAgo: 5, oficial: 'Leg. 36.709', observaciones: 'Escruche en vivienda particular sin moradores.', intensidad: 0.85 },
+
+      // Ing. Budge & Camino Negro
+      { id: 15, sumario: 'LP-2026-0839', comisaria: 'Comisaría 10ª Ing. Budge', lat: -34.7310, lng: -58.4585, barrio: 'Ing. Budge', interseccion: 'Camino Negro y Recondo', tipo: 'Robo Automotor', franja: 'Madrugada 00-06', fechaHora: '11/12/2026 01:40', daysAgo: 1, oficial: 'Leg. 61.029', observaciones: 'Interceptación en subida de puente con fuga hacia Puente La Noria.', intensidad: 1.0 },
+      { id: 16, sumario: 'LP-2026-0834', comisaria: 'Comisaría 10ª Ing. Budge', lat: -34.7322, lng: -58.4572, barrio: 'Ing. Budge', interseccion: 'Colectora Camino Negro y Quesada', tipo: 'Motochorros / Arrebato', franja: 'Noche 18-00', fechaHora: '10/12/2026 20:25', daysAgo: 2, oficial: 'Leg. 61.029', observaciones: 'Dos masculinos con arma blanca abordan transeúnte.', intensidad: 0.95 },
+      { id: 17, sumario: 'LP-2026-0827', comisaria: 'Comisaría 10ª Ing. Budge', lat: -34.7295, lng: -58.4602, barrio: 'Ing. Budge', interseccion: 'Puente La Noria — Enlace Sur', tipo: 'Robo Automotor', franja: 'Madrugada 00-06', fechaHora: '09/12/2026 02:50', daysAgo: 3, oficial: 'Leg. 61.991', observaciones: 'Vehículo apoyo encierra rodado en rampa de acceso.', intensidad: 1.0 },
+
+      // Fiorito
+      { id: 18, sumario: 'LP-2026-0836', comisaria: 'Comisaría 5ª Fiorito', lat: -34.7125, lng: -58.4365, barrio: 'Fiorito', interseccion: 'Camino Negro y Murature (Fiorito)', tipo: 'Motochorros / Arrebato', franja: 'Mañana 06-12', fechaHora: '11/12/2026 06:45', daysAgo: 1, oficial: 'Leg. 47.302', observaciones: 'Arrebato en parada de transporte público horario laboral.', intensidad: 0.95 },
+      { id: 19, sumario: 'LP-2026-0825', comisaria: 'Comisaría 5ª Fiorito', lat: -34.7150, lng: -58.4340, barrio: 'Fiorito', interseccion: 'Larrazábal y Recondo (Fiorito)', tipo: 'Actitud Sospechosa', franja: 'Madrugada 00-06', fechaHora: '08/12/2026 02:20', daysAgo: 4, oficial: 'Leg. 47.302', observaciones: 'Motovehículo sin patente circulando reiteradamente por cuadra comercial.', intensidad: 0.85 },
+
+      // Llavallol
+      { id: 20, sumario: 'LP-2026-0832', comisaria: 'Comisaría 4ª Llavallol', lat: -34.7985, lng: -58.4235, barrio: 'Llavallol', interseccion: 'Llavallol Centro (Antártida Arg. y Doyhenard)', tipo: 'Robo Automotor', franja: 'Noche 18-00', fechaHora: '10/12/2026 21:30', daysAgo: 2, oficial: 'Leg. 39.014', observaciones: 'Sustracción de vehículo con apoyo de motovehículo.', intensidad: 0.95 },
+      { id: 21, sumario: 'LP-2026-0820', comisaria: 'Comisaría 4ª Llavallol', lat: -34.7960, lng: -58.4210, barrio: 'Llavallol', interseccion: 'Estación Llavallol y Luzuriaga', tipo: 'Hurto / Vía Pública', franja: 'Mañana 06-12', fechaHora: '07/12/2026 07:35', daysAgo: 5, oficial: 'Leg. 39.442', observaciones: 'Hurto en inmediaciones del paso a nivel ferroviario.', intensidad: 0.85 },
+      { id: 22, sumario: 'LP-2026-0790', comisaria: 'Comisaría 4ª Llavallol', lat: -34.8012, lng: -58.4265, barrio: 'Llavallol', interseccion: 'Rotonda Llavallol (Ruta 4)', tipo: 'Entradera / Escruche', franja: 'Madrugada 00-06', fechaHora: '15/11/2026 04:10', daysAgo: 27, oficial: 'Leg. 39.014', observaciones: 'Ingreso por patio trasero en vivienda lindera.', intensidad: 0.85 },
+
+      // Registros históricos adicionales (> 30 días)
+      { id: 23, sumario: 'LP-2026-0740', comisaria: 'Comisaría 1ª Lomas Centro', lat: -34.7615, lng: -58.4050, barrio: 'Lomas Centro', interseccion: 'Boedo y Av. H. Yrigoyen', tipo: 'Motochorros / Arrebato', franja: 'Tarde 12-18', fechaHora: '28/10/2026 16:10', daysAgo: 44, oficial: 'Leg. 44.812', observaciones: 'Registro histórico de corredor céntrico.', intensidad: 0.9 },
+      { id: 24, sumario: 'LP-2026-0718', comisaria: 'Comisaría 3ª Temperley', lat: -34.7772, lng: -58.3958, barrio: 'Temperley', interseccion: 'Plaza Espora — Temperley', tipo: 'Hurto / Vía Pública', franja: 'Tarde 12-18', fechaHora: '19/10/2026 15:00', daysAgo: 53, oficial: 'Leg. 31.042', observaciones: 'Registro histórico zona estación.', intensidad: 0.85 }
+    ];
+
+    // =========================================================================
+    // 2. ESTADO GLOBAL DE LA APLICACIÓN
+    // =========================================================================
+    let isRegisterDrawerOpen = false;
+    let showHeatLayer = true;
+    let showPinsLayer = true;
+    let isHeatControlsCollapsed = window.innerWidth < 640;
+
+    let activeFilters = {
+      barrio: 'TODOS',
+      comisaria: 'TODAS',
+      tipo: 'TODOS',
+      franja: 'TODAS',
+      days: 30
+    };
+
+    const DEFAULT_HEAT_SETTINGS = {
+      mode: 'smooth',        // 'smooth' | 'hex' | 'corridors'
+      radiusMeters: 450,     // 180 - 900 m
+      opacity: 0.82,         // 0.25 - 1.0
+      intensity: 1.1,        // 0.5 - 2.2
+      palette: 'thermal'     // 'thermal' | 'tactical' | 'crimson'
+    };
+
+    let heatSettings = { ...DEFAULT_HEAT_SETTINGS };
+    let lastFilteredData = [];
+
+    const HEAT_PALETTES = {
+      thermal: {
+        label: 'Térmica',
+        lowText: 'Baja',
+        highText: 'Alta',
+        stops: [
+          { t: 0.00, r: 6,   g: 182, b: 212 }, // #06b6d4
+          { t: 0.34, r: 16,  g: 185, b: 129 }, // #10b981
+          { t: 0.66, r: 245, g: 158, b: 11  }, // #f59e0b
+          { t: 0.86, r: 249, g: 115, b: 22  }, // #f97316
+          { t: 1.00, r: 239, g: 68,  b: 68  }  // #ef4444
+        ]
+      },
+      tactical: {
+        label: 'Táctica',
+        lowText: 'Media',
+        highText: 'Crítica',
+        stops: [
+          { t: 0.00, r: 14,  g: 165, b: 233 }, // #0ea5e9
+          { t: 0.38, r: 245, g: 158, b: 11  }, // #f59e0b
+          { t: 0.72, r: 239, g: 68,  b: 68  }, // #ef4444
+          { t: 1.00, r: 236, g: 72,  b: 153 }  // #ec4899
+        ]
+      },
+      crimson: {
+        label: 'Carmesí',
+        lowText: 'Leve',
+        highText: 'Máxima',
+        stops: [
+          { t: 0.00, r: 154, g: 52,  b: 18  }, // #9a3412
+          { t: 0.42, r: 234, g: 88,  b: 12  }, // #ea580c
+          { t: 0.76, r: 220, g: 38,  b: 38  }, // #dc2626
+          { t: 1.00, r: 251, g: 113, b: 133 }  // #fb7185
+        ]
+      }
+    };
+
+    let registerCoords = {
+      lat: -34.7609,
+      lng: -58.4067
+    };
+
+    let map = null;
+    let smoothHeatLayer = null;
+    let hexHeatGroup = null;
+    let corridorHeatGroup = null;
+    let markersLayer = null;
+    let registerPinMarker = null;
+
+    // =========================================================================
+    // 2B. MOTOR DE PALETAS CROMÁTICAS Y CAPA KDE SUAVE EN CANVAS
+    // =========================================================================
+    function interpolatePaletteRGB(paletteKey, t) {
+      const palette = HEAT_PALETTES[paletteKey] || HEAT_PALETTES.thermal;
+      const clamped = Math.max(0, Math.min(1, t));
+      const stops = palette.stops;
+
+      for (let i = 0; i < stops.length - 1; i++) {
+        const a = stops[i];
+        const b = stops[i + 1];
+        if (clamped >= a.t && clamped <= b.t) {
+          const span = b.t - a.t || 1;
+          const local = (clamped - a.t) / span;
+          return {
+            r: Math.round(a.r + (b.r - a.r) * local),
+            g: Math.round(a.g + (b.g - a.g) * local),
+            b: Math.round(a.b + (b.b - a.b) * local)
+          };
+        }
+      }
+      const last = stops[stops.length - 1];
+      return { r: last.r, g: last.g, b: last.b };
+    }
+
+    function samplePaletteHex(paletteKey, t) {
+      const { r, g, b } = interpolatePaletteRGB(paletteKey, t);
+      return `#${[r, g, b].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+    }
+
+    function buildPaletteLUT(paletteKey) {
+      const lut = new Uint8ClampedArray(256 * 4);
+      for (let i = 0; i < 256; i++) {
+        const t = i / 255;
+        const { r, g, b } = interpolatePaletteRGB(paletteKey, t);
+        const offset = i * 4;
+        lut[offset] = r;
+        lut[offset + 1] = g;
+        lut[offset + 2] = b;
+        // Curva suave de opacidad para mantener visibles calles y manzanas
+        lut[offset + 3] = i < 4 ? 0 : Math.round(Math.pow(t, 0.72) * 232);
+      }
+      return lut;
+    }
+
+    function createSmoothHeatLayer() {
+      const TacticalHeatCanvasLayer = L.Layer.extend({
+        initialize: function () {
+          this._points = [];
+          this._lut = buildPaletteLUT(heatSettings.palette);
+          this._brushCache = {};
+        },
+
+        onAdd: function (leafletMap) {
+          this._map = leafletMap;
+          const pane = leafletMap.getPane('heatPane') || leafletMap.getPanes().overlayPane;
+          this._canvas = L.DomUtil.create('canvas', 'leaflet-zoom-animated pointer-events-none');
+          this._canvas.style.position = 'absolute';
+          this._canvas.style.pointerEvents = 'none';
+          this._canvas.style.opacity = String(heatSettings.opacity);
+          pane.appendChild(this._canvas);
+
+          leafletMap.on('moveend zoomend resize viewreset', this._redraw, this);
+          leafletMap.on('zoomstart', this._hideDuringZoom, this);
+          this._redraw();
+        },
+
+        onRemove: function (leafletMap) {
+          leafletMap.off('moveend zoomend resize viewreset', this._redraw, this);
+          leafletMap.off('zoomstart', this._hideDuringZoom, this);
+          if (this._canvas && this._canvas.parentNode) {
+            this._canvas.parentNode.removeChild(this._canvas);
+          }
+          this._canvas = null;
+        },
+
+        setPoints: function (points) {
+          this._points = points || [];
+          this._redraw();
+        },
+
+        setPalette: function (paletteKey) {
+          this._lut = buildPaletteLUT(paletteKey);
+          this._redraw();
+        },
+
+        setOpacity: function (opacity) {
+          if (this._canvas) {
+            this._canvas.style.opacity = String(opacity);
+          }
+        },
+
+        _hideDuringZoom: function () {
+          if (this._canvas) {
+            this._canvas.style.visibility = 'hidden';
+          }
+        },
+
+        _getBrush: function (radiusPx) {
+          const r = Math.max(16, Math.round(radiusPx));
+          if (this._brushCache[r]) return this._brushCache[r];
+
+          const brush = document.createElement('canvas');
+          const size = r * 2;
+          brush.width = size;
+          brush.height = size;
+          const bCtx = brush.getContext('2d');
+          const grad = bCtx.createRadialGradient(r, r, 0, r, r, r);
+          grad.addColorStop(0.00, 'rgba(0, 0, 0, 1.00)');
+          grad.addColorStop(0.32, 'rgba(0, 0, 0, 0.70)');
+          grad.addColorStop(0.65, 'rgba(0, 0, 0, 0.24)');
+          grad.addColorStop(1.00, 'rgba(0, 0, 0, 0.00)');
+          bCtx.fillStyle = grad;
+          bCtx.beginPath();
+          bCtx.arc(r, r, r, 0, Math.PI * 2);
+          bCtx.fill();
+
+          this._brushCache[r] = { canvas: brush, r };
+          return this._brushCache[r];
+        },
+
+        _redraw: function () {
+          if (!this._map || !this._canvas) return;
+          const size = this._map.getSize();
+          if (size.x <= 0 || size.y <= 0) return;
+
+          const topLeft = this._map.containerPointToLayerPoint([0, 0]);
+          L.DomUtil.setPosition(this._canvas, topLeft);
+          this._canvas.width = size.x;
+          this._canvas.height = size.y;
+          this._canvas.style.width = `${size.x}px`;
+          this._canvas.style.height = `${size.y}px`;
+          this._canvas.style.opacity = String(heatSettings.opacity);
+          this._canvas.style.visibility = 'visible';
+
+          const ctx = this._canvas.getContext('2d', { willReadFrequently: true });
+          ctx.clearRect(0, 0, size.x, size.y);
+
+          if (!this._points || this._points.length === 0) return;
+
+          const centerLat = this._map.getCenter().lat;
+          const metersPerPx = (156543.03392 * Math.cos(centerLat * Math.PI / 180)) / Math.pow(2, this._map.getZoom());
+          const radiusPx = Math.max(22, Math.min(135, (heatSettings.radiusMeters * 1.15) / metersPerPx));
+          const { canvas: brush, r } = this._getBrush(radiusPx);
+
+          for (let i = 0; i < this._points.length; i++) {
+            const pt = this._points[i];
+            const px = this._map.latLngToContainerPoint([pt.lat, pt.lng]);
+            if (px.x < -r || px.y < -r || px.x > size.x + r || px.y > size.y + r) continue;
+
+            const weight = Math.max(0.10, Math.min(0.95, 0.40 * (pt.intensidad || 0.9) * heatSettings.intensity));
+            ctx.globalAlpha = weight;
+            ctx.drawImage(brush, px.x - r, px.y - r);
+          }
+
+          ctx.globalAlpha = 1;
+          const img = ctx.getImageData(0, 0, size.x, size.y);
+          const pixels = img.data;
+          const lut = this._lut;
+
+          for (let i = 0; i < pixels.length; i += 4) {
+            const a = pixels[i + 3];
+            if (a > 1) {
+              const lutIdx = a * 4;
+              pixels[i] = lut[lutIdx];
+              pixels[i + 1] = lut[lutIdx + 1];
+              pixels[i + 2] = lut[lutIdx + 2];
+              pixels[i + 3] = lut[lutIdx + 3];
+            }
+          }
+
+          ctx.putImageData(img, 0, 0);
+        }
+      });
+
+      return new TacticalHeatCanvasLayer();
+    }
+
+    // =========================================================================
+    // 3. INICIALIZACIÓN ROBUSTA DEL MAPA LEAFLET + HEATMAP HÍBRIDO
+    // =========================================================================
+    function initMap() {
+      try {
+        if (typeof L === 'undefined') {
+          console.error('Leaflet no cargó correctamente.');
+          return;
+        }
+
+        const mapEl = document.getElementById('map');
+        if (!mapEl) return;
+
+        map = L.map('map', {
+          center: [-34.7609, -58.4067],
+          zoom: 13,
+          zoomControl: true
+        });
+
+        // Capas ordenadas: tiles (200) < calor canvas (350) < vectores (370) < etiquetas (385) < pines (400)
+        const heatPane = map.createPane('heatPane');
+        heatPane.style.zIndex = 350;
+        heatPane.style.pointerEvents = 'none';
+
+        const heatVectorPane = map.createPane('heatVectorPane');
+        heatVectorPane.style.zIndex = 370;
+
+        const heatLabelPane = map.createPane('heatLabelPane');
+        heatLabelPane.style.zIndex = 385;
+        heatLabelPane.style.pointerEvents = 'none';
+
+        const osmTiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> | S.I.P. Lomas',
+          maxZoom: 19
+        });
+        osmTiles.addTo(map);
+
+        smoothHeatLayer = createSmoothHeatLayer();
+        hexHeatGroup = L.layerGroup().addTo(map);
+        corridorHeatGroup = L.layerGroup().addTo(map);
+        markersLayer = L.layerGroup().addTo(map);
+
+        // Pin arrastrable para georreferenciar parte desde la guardia
+        const stationPinIcon = L.divIcon({
+          className: 'custom-station-pin',
+          html: `<div class="relative flex items-center justify-center w-9 h-9">
+                  <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-cyan-400 opacity-75"></span>
+                  <div class="relative w-7 h-7 rounded-full bg-cyan-500 border-2 border-white shadow-xl flex items-center justify-center text-slate-950 font-bold text-sm">+</div>
+                 </div>`,
+          iconSize: [36, 36],
+          iconAnchor: [18, 18]
+        });
+
+        registerPinMarker = L.marker([registerCoords.lat, registerCoords.lng], {
+          icon: stationPinIcon,
+          draggable: true
+        });
+
+        registerPinMarker.on('dragend', function (e) {
+          const pos = e.target.getLatLng();
+          updateRegisterCoords(pos.lat, pos.lng, true);
+        });
+
+        // Captura de coordenadas al hacer clic en el mapa
+        map.on('click', function (e) {
+          if (isRegisterDrawerOpen) {
+            pickRegisterCorner(e.latlng);
+          }
+        });
+
+        // Recalcular dimensiones del mapa múltiples veces para asegurar renderizado perfecto
+        setTimeout(() => { if (map) map.invalidateSize(); }, 150);
+        setTimeout(() => { if (map) map.invalidateSize(); }, 600);
+        window.addEventListener('resize', () => {
+          if (map) map.invalidateSize();
+        });
+
+        // Evitar que los clics y arrastres en los controles flotantes muevan el mapa
+        ['heat-mode-bar', 'heat-controls-panel'].forEach(panelId => {
+          const panelEl = document.getElementById(panelId);
+          if (panelEl) {
+            L.DomEvent.disableClickPropagation(panelEl);
+            L.DomEvent.disableScrollPropagation(panelEl);
+          }
+        });
+
+        syncHeatControlsUI();
+        prepareNextSumarioDefaults();
+        applyFilters();
+      } catch (err) {
+        console.error('Error al inicializar el mapa táctico:', err);
+      }
+    }
+
+    function pickRegisterCorner(latlng) {
+      if (!registerPinMarker) return;
+      registerPinMarker.setLatLng(latlng);
+      updateRegisterCoords(latlng.lat, latlng.lng, true);
+    }
+
+    // =========================================================================
+    // 4. FILTRADO Y RENDERIZADO DE HEATMAP HÍBRIDO + PINES
+    // =========================================================================
+    function applyFilters() {
+      try {
+        activeFilters.barrio = document.getElementById('filter-barrio').value;
+        activeFilters.comisaria = document.getElementById('filter-comisaria').value;
+        activeFilters.tipo = document.getElementById('filter-tipo').value;
+
+        const filtered = incidentsData.filter(item => {
+          const matchBarrio = activeFilters.barrio === 'TODOS' || item.barrio === activeFilters.barrio;
+          const matchComisaria = activeFilters.comisaria === 'TODAS' || item.comisaria === activeFilters.comisaria;
+          const matchTipo = activeFilters.tipo === 'TODOS' || item.tipo === activeFilters.tipo;
+          const matchFranja = activeFilters.franja === 'TODAS' || item.franja === activeFilters.franja;
+          const matchDays = item.daysAgo <= activeFilters.days;
+          return matchBarrio && matchComisaria && matchTipo && matchFranja && matchDays;
+        });
+
+        lastFilteredData = filtered;
+        renderHeatmapAndPins(filtered);
+        updateKPIsAndHotspots(filtered);
+        renderLiveFeed(filtered);
+
+        // Centrado suave según localidad seleccionada
+        const barrioCenters = {
+          'TODOS': [-34.7609, -58.4067, 13],
+          'Lomas Centro': [-34.7615, -58.4045, 14],
+          'Banfield': [-34.7435, -58.3970, 14],
+          'Temperley': [-34.7745, -58.3890, 14],
+          'Llavallol': [-34.7985, -58.4235, 14],
+          'Ing. Budge': [-34.7315, -58.4580, 14],
+          'Fiorito': [-34.7135, -58.4355, 14]
+        };
+
+        if (map && !isRegisterDrawerOpen && barrioCenters[activeFilters.barrio]) {
+          const [lat, lng, zoom] = barrioCenters[activeFilters.barrio];
+          map.flyTo([lat, lng], zoom, { duration: 0.7 });
+        }
+      } catch (err) {
+        console.error('Error aplicando filtros:', err);
+      }
+    }
+
+    function clearHeatLayers() {
+      if (smoothHeatLayer && map && map.hasLayer(smoothHeatLayer)) {
+        map.removeLayer(smoothHeatLayer);
+      }
+      if (hexHeatGroup) hexHeatGroup.clearLayers();
+      if (corridorHeatGroup) corridorHeatGroup.clearLayers();
+    }
+
+    function renderHeatLayerOnly(data) {
+      if (!map) return;
+      clearHeatLayers();
+
+      if (!showHeatLayer || !data || data.length === 0) return;
+
+      if (heatSettings.mode === 'smooth') {
+        if (smoothHeatLayer) {
+          if (!map.hasLayer(smoothHeatLayer)) {
+            smoothHeatLayer.addTo(map);
+          }
+          smoothHeatLayer.setPalette(heatSettings.palette);
+          smoothHeatLayer.setPoints(data);
+        }
+      } else if (heatSettings.mode === 'hex') {
+        renderHexHeatmap(data);
+      } else if (heatSettings.mode === 'corridors') {
+        renderCorridorHeatmap(data);
+      }
+    }
+
+    function renderHeatmapAndPins(data) {
+      if (!map) return;
+
+      renderHeatLayerOnly(data);
+
+      if (markersLayer) {
+        markersLayer.clearLayers();
+      }
+
+      // Capa de Pines Individuales
+      if (showPinsLayer) {
+        const colorMap = {
+          'Motochorros / Arrebato': '#ef4444',
+          'Robo Automotor': '#f97316',
+          'Entradera / Escruche': '#facc15',
+          'Hurto / Vía Pública': '#c084fc',
+          'Actitud Sospechosa': '#22d3ee'
+        };
+
+        data.forEach(item => {
+          const pinColor = colorMap[item.tipo] || '#ef4444';
+          const marker = L.circleMarker([item.lat, item.lng], {
+            radius: 7,
+            fillColor: pinColor,
+            color: '#06090f',
+            weight: 2,
+            opacity: 1,
+            fillOpacity: 0.95
+          });
+
+          marker.on('click', function (e) {
+            if (isRegisterDrawerOpen) {
+              L.DomEvent.stopPropagation(e);
+              pickRegisterCorner(e.latlng);
+            }
+          });
+
+          marker.bindPopup(`
+            <div class="p-1.5 min-w-[235px] max-w-[280px]">
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="text-[11px] font-mono font-bold text-amber-400">${item.sumario}</span>
+                <span class="text-[10px] font-mono text-cyan-300">${item.comisaria}</span>
+              </div>
+              <span class="inline-block text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-red-500/20 text-red-400 font-bold">${item.tipo}</span>
+              <h4 class="font-bold text-sm text-white mt-1.5">${item.interseccion}</h4>
+              <p class="text-xs text-slate-400 mt-0.5">${item.barrio} • ${item.fechaHora} (${item.franja})</p>
+              ${item.observaciones ? `<p class="text-[11px] text-slate-300 mt-1.5 bg-slate-900/90 p-2 rounded border border-slate-800">${item.observaciones}</p>` : ''}
+              <div class="border-t border-slate-800 mt-2 pt-1.5 text-[10px] font-mono text-slate-400">
+                Oficial de Guardia: <span class="text-slate-200">${item.oficial}</span>
+              </div>
+            </div>
+          `);
+
+          markersLayer.addLayer(marker);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 4B. MODO HEXAGONAL TÁCTICO (GRILLA MÉTRICA EPSG:3857)
+    // =========================================================================
+    function summarizeIncidentGroup(items) {
+      const modCounts = {};
+      const franjaCounts = {};
+      let totalWeight = 0;
+
+      items.forEach(d => {
+        modCounts[d.tipo] = (modCounts[d.tipo] || 0) + 1;
+        franjaCounts[d.franja] = (franjaCounts[d.franja] || 0) + 1;
+        totalWeight += (d.intensidad || 0.9);
+      });
+
+      const topMod = Object.entries(modCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+      const topFranja = Object.entries(franjaCounts).sort((a, b) => b[1] - a[1])[0]?.[0] || '-';
+      return { totalWeight, topMod, topFranja };
+    }
+
+    function buildGroupPopupHTML(title, subtitle, items, summary, accentColor) {
+      const sampleList = items.slice(0, 4).map(d => `
+        <div class="flex items-center justify-between gap-2 text-[10px] font-mono border-t border-slate-800/80 pt-1 mt-1">
+          <span class="text-amber-300">${d.sumario}</span>
+          <span class="text-slate-300 truncate">${d.interseccion}</span>
+        </div>
+      `).join('');
+      const moreCount = items.length > 4 ? `<div class="text-[10px] text-slate-400 mt-1">+ ${items.length - 4} partes adicionales</div>` : '';
+
+      return `
+        <div class="p-1.5 min-w-[230px] max-w-[280px]">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] font-mono font-bold uppercase px-1.5 py-0.5 rounded" style="background:${accentColor}26; color:${accentColor}; border:1px solid ${accentColor}55">${title}</span>
+            <span class="text-[11px] font-mono font-bold text-white">${items.length} ${items.length === 1 ? 'HECHO' : 'HECHOS'}</span>
+          </div>
+          <p class="text-xs font-semibold text-white">${subtitle}</p>
+          <p class="text-[11px] text-slate-400 mt-0.5">Predom.: <span class="text-slate-200">${summary.topMod}</span></p>
+          <p class="text-[11px] text-slate-400">Franja crítica: <span class="text-amber-300">${summary.topFranja}</span></p>
+          <div class="mt-1.5">${sampleList}${moreCount}</div>
+        </div>
+      `;
+    }
+
+    function renderHexHeatmap(data) {
+      const cosLat = Math.cos(-34.7609 * Math.PI / 180);
+      const R = heatSettings.radiusMeters / cosLat;
+      const sqrt3 = Math.sqrt(3);
+      const hexBins = {};
+
+      data.forEach(item => {
+        const pt = L.CRS.EPSG3857.project(L.latLng(item.lat, item.lng));
+        const fq = ((sqrt3 / 3) * pt.x - (1 / 3) * pt.y) / R;
+        const fr = ((2 / 3) * pt.y) / R;
+        const fs = -fq - fr;
+
+        let rq = Math.round(fq);
+        let rr = Math.round(fr);
+        let rs = Math.round(fs);
+        const qDiff = Math.abs(rq - fq);
+        const rDiff = Math.abs(rr - fr);
+        const sDiff = Math.abs(rs - fs);
+
+        if (qDiff > rDiff && qDiff > sDiff) rq = -rr - rs;
+        else if (rDiff > sDiff) rr = -rq - rs;
+
+        const key = `${rq},${rr}`;
+        if (!hexBins[key]) {
+          hexBins[key] = { q: rq, r: rr, items: [] };
+        }
+        hexBins[key].items.push(item);
+      });
+
+      Object.values(hexBins).forEach(bin => {
+        const cx = R * sqrt3 * (bin.q + bin.r / 2);
+        const cy = R * 1.5 * bin.r;
+        const drawR = R * 0.94;
+        const vertices = [];
+
+        for (let k = 0; k < 6; k++) {
+          const angle = (Math.PI / 180) * (60 * k - 30);
+          const vx = cx + drawR * Math.cos(angle);
+          const vy = cy + drawR * Math.sin(angle);
+          vertices.push(L.CRS.EPSG3857.unproject(L.point(vx, vy)));
+        }
+
+        const centerLatLng = L.CRS.EPSG3857.unproject(L.point(cx, cy));
+        const summary = summarizeIncidentGroup(bin.items);
+        const score = Math.max(0.08, Math.min(1, (summary.totalWeight * heatSettings.intensity) / 3.2));
+        const hexColor = samplePaletteHex(heatSettings.palette, score);
+        const fillOpacity = Math.min(0.88, heatSettings.opacity * (0.34 + 0.48 * score));
+
+        const hexPoly = L.polygon(vertices, {
+          pane: 'heatVectorPane',
+          color: hexColor,
+          weight: 1.8,
+          opacity: Math.min(1, heatSettings.opacity * 0.95),
+          fillColor: hexColor,
+          fillOpacity
+        });
+
+        hexPoly.bindTooltip(`${bin.items.length} ${bin.items.length === 1 ? 'hecho' : 'hechos'} • ${summary.topMod}`, {
+          sticky: true,
+          direction: 'top',
+          opacity: 0.95
+        });
+
+        const popupHtml = buildGroupPopupHTML('Celda Hexagonal', bin.items[0].barrio, bin.items, summary, hexColor);
+        hexPoly.on('click', function (e) {
+          if (isRegisterDrawerOpen) {
+            L.DomEvent.stopPropagation(e);
+            pickRegisterCorner(e.latlng);
+            return;
+          }
+          L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(popupHtml).openOn(map);
+        });
+
+        hexHeatGroup.addLayer(hexPoly);
+
+        const badge = L.marker(centerLatLng, {
+          pane: 'heatLabelPane',
+          interactive: false,
+          icon: L.divIcon({
+            className: 'hex-count-icon',
+            html: `<div class="w-6 h-6 -ml-3 -mt-3 rounded-full bg-slate-950/85 border text-[11px] font-mono font-bold text-white flex items-center justify-center shadow-lg" style="border-color:${hexColor};">${bin.items.length}</div>`,
+            iconSize: [24, 24],
+            iconAnchor: [12, 12]
+          })
+        });
+        hexHeatGroup.addLayer(badge);
+      });
+    }
+
+    // =========================================================================
+    // 4C. MODO CORREDORES Y ZONAS DE RIESGO (CLUSTERING + HULL BUFFERIZADO)
+    // =========================================================================
+    function haversineMeters(lat1, lng1, lat2, lng2) {
+      const toRad = Math.PI / 180;
+      const dLat = (lat2 - lat1) * toRad;
+      const dLng = (lng2 - lng1) * toRad;
+      const a = Math.sin(dLat / 2) ** 2 +
+                Math.cos(lat1 * toRad) * Math.cos(lat2 * toRad) * Math.sin(dLng / 2) ** 2;
+      return 6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function convexHull2D(pts) {
+      if (pts.length <= 3) return pts;
+      const sorted = [...pts].sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+      const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+      const lower = [];
+      for (const p of sorted) {
+        while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+          lower.pop();
+        }
+        lower.push(p);
+      }
+
+      const upper = [];
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const p = sorted[i];
+        while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+          upper.pop();
+        }
+        upper.push(p);
+      }
+
+      lower.pop();
+      upper.pop();
+      return lower.concat(upper);
+    }
+
+    function buildBufferedHullLatLngs(items, padMeters3857) {
+      const ringPts = [];
+      const steps = 16;
+
+      items.forEach(d => {
+        const p = L.CRS.EPSG3857.project(L.latLng(d.lat, d.lng));
+        for (let k = 0; k < steps; k++) {
+          const ang = (Math.PI * 2 * k) / steps;
+          ringPts.push({
+            x: p.x + padMeters3857 * Math.cos(ang),
+            y: p.y + padMeters3857 * Math.sin(ang)
+          });
+        }
+      });
+
+      const hull = convexHull2D(ringPts);
+      return hull.map(pt => L.CRS.EPSG3857.unproject(L.point(pt.x, pt.y)));
+    }
+
+    function orderCorridorSpine(items) {
+      if (items.length <= 2) return items.map(d => [d.lat, d.lng]);
+      const remaining = [...items];
+      const ordered = [remaining.shift()];
+      while (remaining.length > 0) {
+        const last = ordered[ordered.length - 1];
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        for (let i = 0; i < remaining.length; i++) {
+          const dist = haversineMeters(last.lat, last.lng, remaining[i].lat, remaining[i].lng);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = i;
+          }
+        }
+        ordered.push(remaining.splice(bestIdx, 1)[0]);
+      }
+      return ordered.map(d => [d.lat, d.lng]);
+    }
+
+    function renderCorridorHeatmap(data) {
+      const clusterDist = heatSettings.radiusMeters * 1.35;
+      const visited = new Array(data.length).fill(false);
+      const clusters = [];
+
+      for (let i = 0; i < data.length; i++) {
+        if (visited[i]) continue;
+        visited[i] = true;
+        const queue = [i];
+        const cluster = [];
+
+        while (queue.length > 0) {
+          const idx = queue.shift();
+          cluster.push(data[idx]);
+          for (let j = 0; j < data.length; j++) {
+            if (!visited[j]) {
+              const dist = haversineMeters(data[idx].lat, data[idx].lng, data[j].lat, data[j].lng);
+              if (dist <= clusterDist) {
+                visited[j] = true;
+                queue.push(j);
+              }
+            }
+          }
+        }
+        clusters.push(cluster);
+      }
+
+      const cosLat = Math.cos(-34.7609 * Math.PI / 180);
+
+      clusters.forEach(cluster => {
+        const summary = summarizeIncidentGroup(cluster);
+        const score = Math.max(0.12, Math.min(1, (summary.totalWeight * heatSettings.intensity) / 3.4));
+        const zoneColor = samplePaletteHex(heatSettings.palette, score);
+        const riskTag = (score >= 0.72 || cluster.length >= 3) ? 'ZONA CRÍTICA' : (cluster.length >= 2 ? 'CORREDOR ACTIVO' : 'FOCO AISLADO');
+
+        const avgLat = cluster.reduce((s, d) => s + d.lat, 0) / cluster.length;
+        const avgLng = cluster.reduce((s, d) => s + d.lng, 0) / cluster.length;
+        const popupHtml = buildGroupPopupHTML(riskTag, cluster[0].barrio, cluster, summary, zoneColor);
+
+        if (cluster.length === 1) {
+          const pt = cluster[0];
+          const outer = L.circle([pt.lat, pt.lng], {
+            pane: 'heatVectorPane',
+            radius: heatSettings.radiusMeters * 0.75,
+            color: zoneColor,
+            weight: 1.5,
+            dashArray: '5, 5',
+            opacity: Math.min(1, heatSettings.opacity * 0.85),
+            fillColor: zoneColor,
+            fillOpacity: heatSettings.opacity * 0.22
+          });
+
+          const inner = L.circle([pt.lat, pt.lng], {
+            pane: 'heatVectorPane',
+            radius: heatSettings.radiusMeters * 0.30,
+            stroke: false,
+            fillColor: zoneColor,
+            fillOpacity: heatSettings.opacity * 0.40
+          });
+
+          [outer, inner].forEach(layer => {
+            layer.on('click', function (e) {
+              if (isRegisterDrawerOpen) {
+                L.DomEvent.stopPropagation(e);
+                pickRegisterCorner(e.latlng);
+                return;
+              }
+              L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(popupHtml).openOn(map);
+            });
+            corridorHeatGroup.addLayer(layer);
+          });
+          return;
+        }
+
+        const outerPad3857 = (heatSettings.radiusMeters * 0.62) / cosLat;
+        const innerPad3857 = (heatSettings.radiusMeters * 0.28) / cosLat;
+
+        const outerHull = L.polygon(buildBufferedHullLatLngs(cluster, outerPad3857), {
+          pane: 'heatVectorPane',
+          color: zoneColor,
+          weight: 2,
+          dashArray: '6, 5',
+          opacity: Math.min(1, heatSettings.opacity * 0.95),
+          fillColor: zoneColor,
+          fillOpacity: heatSettings.opacity * (0.20 + 0.18 * score)
+        });
+
+        const innerHull = L.polygon(buildBufferedHullLatLngs(cluster, innerPad3857), {
+          pane: 'heatVectorPane',
+          stroke: false,
+          fillColor: zoneColor,
+          fillOpacity: heatSettings.opacity * (0.28 + 0.24 * score)
+        });
+
+        const spine = L.polyline(orderCorridorSpine(cluster), {
+          pane: 'heatVectorPane',
+          color: zoneColor,
+          weight: 2.5,
+          opacity: Math.min(1, heatSettings.opacity * 0.9),
+          dashArray: '4, 6'
+        });
+
+        [outerHull, innerHull, spine].forEach(layer => {
+          layer.bindTooltip(`${riskTag} • ${cluster.length} hechos (${summary.topMod})`, {
+            sticky: true,
+            direction: 'top',
+            opacity: 0.95
+          });
+          layer.on('click', function (e) {
+            if (isRegisterDrawerOpen) {
+              L.DomEvent.stopPropagation(e);
+              pickRegisterCorner(e.latlng);
+              return;
+            }
+            L.popup({ maxWidth: 300 }).setLatLng(e.latlng).setContent(popupHtml).openOn(map);
+          });
+          corridorHeatGroup.addLayer(layer);
+        });
+
+        const zoneBadge = L.marker([avgLat, avgLng], {
+          pane: 'heatLabelPane',
+          interactive: false,
+          icon: L.divIcon({
+            className: 'corridor-label-icon',
+            html: `<div class="-translate-x-1/2 -translate-y-1/2 whitespace-nowrap px-2 py-0.5 rounded-full bg-slate-950/90 border text-[10px] font-mono font-bold text-white shadow-lg" style="border-color:${zoneColor};">
+                    <span style="color:${zoneColor};">●</span> ${riskTag} • ${cluster.length}
+                   </div>`,
+            iconSize: [0, 0]
+          })
+        });
+        corridorHeatGroup.addLayer(zoneBadge);
+      });
+    }
+
+    // =========================================================================
+    // 5. KPIS, TOP 3 PUNTOS CRÍTICOS Y LIBRO DE GUARDIA DIGITAL
+    // =========================================================================
+    function updateKPIsAndHotspots(data) {
+      document.getElementById('kpi-total').textContent = data.length;
+
+      if (data.length === 0) {
+        document.getElementById('kpi-modalidad').textContent = 'Sin datos';
+        document.getElementById('kpi-franja').textContent = '-';
+        document.getElementById('top-hotspots-list').innerHTML = `<div class="text-xs text-slate-500 italic">No se registran partes para los filtros actuales.</div>`;
+        return;
+      }
+
+      const modCounts = {};
+      const franjaCounts = {};
+      const spotGroups = {};
+
+      data.forEach(d => {
+        modCounts[d.tipo] = (modCounts[d.tipo] || 0) + 1;
+        franjaCounts[d.franja] = (franjaCounts[d.franja] || 0) + 1;
+
+        const key = d.interseccion;
+        if (!spotGroups[key]) {
+          spotGroups[key] = { count: 0, item: d };
+        }
+        spotGroups[key].count += 1;
+      });
+
+      const topMod = Object.entries(modCounts).sort((a, b) => b[1] - a[1])[0];
+      const topFranja = Object.entries(franjaCounts).sort((a, b) => b[1] - a[1])[0];
+
+      document.getElementById('kpi-modalidad').textContent = `${topMod[0]} (${topMod[1]})`;
+      document.getElementById('kpi-franja').textContent = topFranja[0];
+
+      const top3Spots = Object.values(spotGroups)
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 3);
+
+      document.getElementById('top-hotspots-list').innerHTML = top3Spots.map((group, idx) => {
+        const spot = group.item;
+        return `
+          <div onclick="focusSpot(${spot.lat}, ${spot.lng})" class="cursor-pointer bg-tactical-950/90 hover:bg-slate-800/90 border border-slate-800 hover:border-amber-500/50 rounded-lg p-2.5 transition flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="w-4 h-4 rounded-full bg-amber-500/20 text-amber-400 font-mono text-[10px] font-bold flex items-center justify-center flex-shrink-0">#${idx + 1}</span>
+                <span class="text-xs font-semibold text-white truncate">${spot.interseccion}</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-0.5 pl-5 truncate">${spot.comisaria} • <span class="text-amber-300">${spot.franja}</span></div>
+            </div>
+            <span class="text-[10px] font-mono bg-red-500/15 text-red-400 border border-red-500/30 px-1.5 py-0.5 rounded flex-shrink-0">${group.count} ${group.count === 1 ? 'HECHO' : 'HECHOS'}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderLiveFeed(data) {
+      const container = document.getElementById('live-feed-container');
+      document.getElementById('feed-count-label').textContent = `${data.length} ${data.length === 1 ? 'parte' : 'partes'}`;
+
+      if (data.length === 0) {
+        container.innerHTML = `<div class="text-xs text-slate-500 italic p-3 text-center">Sin partes cargados en este filtro.</div>`;
+        return;
+      }
+
+      container.innerHTML = data.map(item => `
+        <div onclick="focusSpot(${item.lat}, ${item.lng})" class="cursor-pointer bg-tactical-950 hover:bg-slate-800/70 border border-slate-800/90 hover:border-cyan-500/40 rounded-lg p-3 transition">
+          <div class="flex items-center justify-between gap-2 mb-1">
+            <span class="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">${item.sumario}</span>
+            <span class="text-[10px] font-mono text-cyan-400 truncate">${item.comisaria}</span>
+          </div>
+          <div class="flex items-center justify-between gap-2 mt-1">
+            <span class="text-[10px] font-mono font-bold uppercase text-red-400">${item.tipo}</span>
+            <span class="text-[10px] font-mono text-slate-400">${item.daysAgo === 0 ? 'RECIÉN CARGADO' : item.fechaHora}</span>
+          </div>
+          <p class="text-xs font-semibold text-slate-100 truncate mt-1">${item.interseccion}</p>
+          ${item.observaciones ? `<p class="text-[11px] text-slate-400 line-clamp-2 mt-1">${item.observaciones}</p>` : ''}
+          <div class="mt-2 pt-1.5 border-t border-slate-800/80 flex items-center justify-between text-[10px] font-mono text-slate-400">
+            <span>${item.barrio} • ${item.franja}</span>
+            <span class="text-slate-300">${item.oficial}</span>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function focusSpot(lat, lng) {
+      if (!map) return;
+      map.flyTo([lat, lng], 16, { duration: 0.8 });
+    }
+
+    // =========================================================================
+    // 6. CONTROLES DE CAPAS, MODOS HÍBRIDOS Y FILTROS
+    // =========================================================================
+    function syncHeatControlsUI() {
+      // Botones de modo híbrido
+      document.querySelectorAll('.heat-mode-btn').forEach(btn => {
+        const isActive = showHeatLayer && btn.dataset.heatMode === heatSettings.mode;
+        btn.className = isActive
+          ? 'heat-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 bg-cyan-500/25 text-cyan-300 border border-cyan-500/60'
+          : 'heat-mode-btn px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 text-slate-300 hover:text-white border border-transparent';
+      });
+
+      // Botón lateral de capa calor
+      const heatBtn = document.getElementById('toggle-heat-btn');
+      if (heatBtn) {
+        heatBtn.className = showHeatLayer
+          ? 'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-cyan-500 bg-cyan-500/20 text-cyan-300 transition'
+          : 'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-800 bg-tactical-950 text-slate-400 transition';
+      }
+
+      // Etiquetas de sliders y valores actuales
+      const radiusLabelMap = {
+        smooth: 'Radio / Dispersión',
+        hex: 'Tamaño Hexágono',
+        corridors: 'Alcance Corredor'
+      };
+      const radiusLabelEl = document.getElementById('heat-radius-label');
+      if (radiusLabelEl) radiusLabelEl.textContent = radiusLabelMap[heatSettings.mode] || 'Radio / Zona';
+
+      const radiusSlider = document.getElementById('heat-radius-slider');
+      const opacitySlider = document.getElementById('heat-opacity-slider');
+      const intensitySlider = document.getElementById('heat-intensity-slider');
+      if (radiusSlider) radiusSlider.value = String(heatSettings.radiusMeters);
+      if (opacitySlider) opacitySlider.value = String(Math.round(heatSettings.opacity * 100));
+      if (intensitySlider) intensitySlider.value = String(Math.round(heatSettings.intensity * 100));
+
+      const radiusVal = document.getElementById('heat-radius-val');
+      const opacityVal = document.getElementById('heat-opacity-val');
+      const intensityVal = document.getElementById('heat-intensity-val');
+      if (radiusVal) radiusVal.textContent = `${heatSettings.radiusMeters} m`;
+      if (opacityVal) opacityVal.textContent = `${Math.round(heatSettings.opacity * 100)}%`;
+      if (intensityVal) intensityVal.textContent = `${heatSettings.intensity.toFixed(1)}x`;
+
+      // Botones de paleta cromática
+      document.querySelectorAll('.heat-palette-btn').forEach(btn => {
+        const isSelected = btn.dataset.palette === heatSettings.palette;
+        btn.className = isSelected
+          ? 'heat-palette-btn px-1.5 py-1 rounded text-[10px] font-mono border border-cyan-500/70 bg-cyan-500/20 text-cyan-200 transition'
+          : 'heat-palette-btn px-1.5 py-1 rounded text-[10px] font-mono border border-slate-700 bg-tactical-950/70 text-slate-400 hover:text-white transition';
+      });
+
+      // Barra de leyenda cromática en cabecera del mapa
+      const pal = HEAT_PALETTES[heatSettings.palette] || HEAT_PALETTES.thermal;
+      const legendBar = document.getElementById('heat-legend-bar');
+      const legendLow = document.getElementById('heat-legend-low');
+      const legendHigh = document.getElementById('heat-legend-high');
+      if (legendBar) {
+        const gradientStops = pal.stops.map(s => `rgb(${s.r}, ${s.g}, ${s.b}) ${Math.round(s.t * 100)}%`).join(', ');
+        legendBar.style.background = `linear-gradient(90deg, ${gradientStops})`;
+      }
+      if (legendLow) {
+        const first = pal.stops[0];
+        legendLow.textContent = pal.lowText;
+        legendLow.style.color = `rgb(${first.r}, ${first.g}, ${first.b})`;
+      }
+      if (legendHigh) {
+        const last = pal.stops[pal.stops.length - 1];
+        legendHigh.textContent = pal.highText;
+        legendHigh.style.color = `rgb(${last.r}, ${last.g}, ${last.b})`;
+      }
+
+      // Estado colapsado/expandido del panel flotante
+      const body = document.getElementById('heat-controls-body');
+      const chevron = document.getElementById('heat-panel-chevron');
+      if (body) body.classList.toggle('hidden', isHeatControlsCollapsed);
+      if (chevron) chevron.textContent = isHeatControlsCollapsed ? '▸' : '▾';
+    }
+
+    function setHeatMode(mode) {
+      if (!['smooth', 'hex', 'corridors'].includes(mode)) return;
+      heatSettings.mode = mode;
+      if (!showHeatLayer) showHeatLayer = true;
+      syncHeatControlsUI();
+      renderHeatLayerOnly(lastFilteredData);
+    }
+
+    function updateHeatSetting(key, rawValue) {
+      const val = Number(rawValue);
+      if (Number.isNaN(val)) return;
+
+      if (key === 'radiusMeters') {
+        heatSettings.radiusMeters = val;
+        syncHeatControlsUI();
+        if (showHeatLayer) renderHeatLayerOnly(lastFilteredData);
+      } else if (key === 'opacity') {
+        heatSettings.opacity = Math.max(0.25, Math.min(1, val / 100));
+        syncHeatControlsUI();
+        if (!showHeatLayer) return;
+        if (heatSettings.mode === 'smooth' && smoothHeatLayer) {
+          smoothHeatLayer.setOpacity(heatSettings.opacity);
+        } else {
+          renderHeatLayerOnly(lastFilteredData);
+        }
+      } else if (key === 'intensity') {
+        heatSettings.intensity = Math.max(0.5, Math.min(2.2, val / 100));
+        syncHeatControlsUI();
+        if (showHeatLayer) renderHeatLayerOnly(lastFilteredData);
+      }
+    }
+
+    function setHeatPalette(paletteKey) {
+      if (!HEAT_PALETTES[paletteKey]) return;
+      heatSettings.palette = paletteKey;
+      if (!showHeatLayer) showHeatLayer = true;
+      syncHeatControlsUI();
+      renderHeatLayerOnly(lastFilteredData);
+    }
+
+    function resetHeatSettings() {
+      heatSettings = { ...DEFAULT_HEAT_SETTINGS };
+      if (!showHeatLayer) showHeatLayer = true;
+      syncHeatControlsUI();
+      renderHeatLayerOnly(lastFilteredData);
+    }
+
+    function toggleHeatControlsPanel() {
+      isHeatControlsCollapsed = !isHeatControlsCollapsed;
+      syncHeatControlsUI();
+    }
+
+    function toggleLayer(layerName) {
+      if (layerName === 'heat') {
+        showHeatLayer = !showHeatLayer;
+        syncHeatControlsUI();
+        renderHeatLayerOnly(lastFilteredData);
+        return;
+      } else if (layerName === 'pins') {
+        showPinsLayer = !showPinsLayer;
+        const btn = document.getElementById('toggle-pins-btn');
+        btn.className = showPinsLayer
+          ? 'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-cyan-500 bg-cyan-500/20 text-cyan-300 transition'
+          : 'flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold border border-slate-800 bg-tactical-950 text-slate-400 transition';
+      }
+      applyFilters();
+    }
+
+    function setFranjaFilter(franja) {
+      activeFilters.franja = franja;
+      document.querySelectorAll('.franja-btn').forEach(btn => {
+        const isSelected = btn.dataset.franja === franja;
+        if (isSelected) {
+          btn.classList.remove('border-slate-800', 'bg-tactical-950', 'text-slate-400');
+          btn.classList.add('border-cyan-500', 'bg-cyan-500/20', 'text-cyan-300');
+        } else {
+          btn.classList.remove('border-cyan-500', 'bg-cyan-500/20', 'text-cyan-300');
+          btn.classList.add('border-slate-800', 'bg-tactical-950', 'text-slate-400');
+        }
+      });
+      applyFilters();
+    }
+
+    function setDaysFilter(days) {
+      activeFilters.days = days;
+      document.querySelectorAll('.days-btn').forEach(btn => {
+        const isSelected = Number(btn.dataset.days) === days;
+        btn.className = isSelected
+          ? 'days-btn active px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-cyan-500 bg-cyan-500/20 text-cyan-300'
+          : 'days-btn px-1.5 py-1.5 rounded-lg text-[11px] font-mono border border-slate-800 bg-tactical-950 text-slate-400';
+      });
+      applyFilters();
+    }
+
+    function resetFilters() {
+      document.getElementById('filter-barrio').value = 'TODOS';
+      document.getElementById('filter-comisaria').value = 'TODAS';
+      document.getElementById('filter-tipo').value = 'TODOS';
+      setFranjaFilter('TODAS');
+      setDaysFilter(30);
+    }
+
+    // =========================================================================
+    // 7. DRAWER LATERAL DE CARGA EN GUARDIA DE COMISARÍA
+    // =========================================================================
+    function toggleRegisterDrawer(open) {
+      isRegisterDrawerOpen = open;
+      const drawer = document.getElementById('register-drawer');
+      const backdrop = document.getElementById('register-drawer-backdrop');
+      const pickBanner = document.getElementById('map-pick-banner');
+
+      if (open) {
+        prepareNextSumarioDefaults();
+        drawer.classList.remove('translate-x-full');
+        backdrop.classList.remove('hidden');
+        pickBanner.classList.remove('hidden');
+        if (map && registerPinMarker) {
+          registerPinMarker.setLatLng([registerCoords.lat, registerCoords.lng]).addTo(map);
+        }
+      } else {
+        drawer.classList.add('translate-x-full');
+        backdrop.classList.add('hidden');
+        pickBanner.classList.add('hidden');
+        if (map && registerPinMarker) {
+          map.removeLayer(registerPinMarker);
+        }
+      }
+
+      setTimeout(() => { if (map) map.invalidateSize(); }, 320);
+    }
+
+    function prepareNextSumarioDefaults() {
+      const nextNum = 841 + incidentsData.length - 24;
+      document.getElementById('reg-sumario').value = `LP-2026-0${nextNum}`;
+
+      const now = new Date();
+      const offsetMs = now.getTimezoneOffset() * 60000;
+      const localISO = new Date(now.getTime() - offsetMs).toISOString().slice(0, 16);
+      document.getElementById('reg-datetime').value = localISO;
+      autoSelectFranjaFromTime();
+    }
+
+    function autoSelectFranjaFromTime() {
+      const val = document.getElementById('reg-datetime').value;
+      if (!val) return;
+      const hour = new Date(val).getHours();
+      let franja = 'Noche 18-00';
+      if (hour >= 0 && hour < 6) franja = 'Madrugada 00-06';
+      else if (hour >= 6 && hour < 12) franja = 'Mañana 06-12';
+      else if (hour >= 12 && hour < 18) franja = 'Tarde 12-18';
+      document.getElementById('reg-franja').value = franja;
+    }
+
+    function inferBarrioFromCoords(lat, lng) {
+      if (lng < -58.445) return 'Ing. Budge';
+      if (lat > -34.725 && lng < -58.420) return 'Fiorito';
+      if (lat > -34.750) return 'Banfield';
+      if (lat < -34.790) return 'Llavallol';
+      if (lat < -34.767 || lng > -58.385) return 'Temperley';
+      return 'Lomas Centro';
+    }
+
+    function updateRegisterCoords(lat, lng, autoUpdateText = false) {
+      registerCoords.lat = Number(lat.toFixed(5));
+      registerCoords.lng = Number(lng.toFixed(5));
+      const inferredBarrio = inferBarrioFromCoords(lat, lng);
+
+      document.getElementById('reg-coords-badge').textContent = `${registerCoords.lat}, ${registerCoords.lng}`;
+      document.getElementById('reg-barrio').value = inferredBarrio;
+
+      if (autoUpdateText) {
+        document.getElementById('reg-interseccion').value = `Esquina marcada en mapa (${inferredBarrio}) [${registerCoords.lat}, ${registerCoords.lng}]`;
+      }
+    }
+
+    function syncComisariaDefaultZone() {
+      const val = document.getElementById('reg-comisaria').value;
+      const [, barrio, latStr, lngStr] = val.split('|');
+      const lat = Number(latStr);
+      const lng = Number(lngStr);
+
+      document.getElementById('reg-barrio').value = barrio;
+      updateRegisterCoords(lat, lng, false);
+      if (registerPinMarker) registerPinMarker.setLatLng([lat, lng]);
+      if (map) map.flyTo([lat, lng], 14, { duration: 0.6 });
+    }
+
+    function applyPresetCorner() {
+      const val = document.getElementById('reg-preset-corner').value;
+      if (!val) return;
+      const [latStr, lngStr, barrio, label] = val.split('|');
+      const lat = Number(latStr);
+      const lng = Number(lngStr);
+
+      document.getElementById('reg-barrio').value = barrio;
+      document.getElementById('reg-interseccion').value = label;
+      updateRegisterCoords(lat, lng, false);
+      if (registerPinMarker) registerPinMarker.setLatLng([lat, lng]);
+      if (map) map.flyTo([lat, lng], 15, { duration: 0.6 });
+    }
+
+    function activateMapPickMode() {
+      if (map) {
+        map.flyTo([registerCoords.lat, registerCoords.lng], 16, { duration: 0.6 });
+      }
+    }
+
+    function toggleQuickTag(btn) {
+      btn.classList.toggle('active');
+      if (btn.classList.contains('active')) {
+        btn.classList.remove('border-slate-700', 'bg-tactical-900', 'text-slate-300');
+        btn.classList.add('border-cyan-500', 'bg-cyan-500/25', 'text-cyan-200', 'font-semibold');
+      } else {
+        btn.classList.remove('border-cyan-500', 'bg-cyan-500/25', 'text-cyan-200', 'font-semibold');
+        btn.classList.add('border-slate-700', 'bg-tactical-900', 'text-slate-300');
+      }
+    }
+
+    function submitStationReport(event) {
+      event.preventDefault();
+
+      const sumario = document.getElementById('reg-sumario').value.trim();
+      const oficial = document.getElementById('reg-legajo').value.trim();
+      const comisaria = document.getElementById('reg-comisaria').value.split('|')[0];
+      const barrio = document.getElementById('reg-barrio').value;
+      const interseccion = document.getElementById('reg-interseccion').value.trim();
+      const tipo = document.getElementById('reg-tipo').value;
+      const franja = document.getElementById('reg-franja').value;
+      const rawObs = document.getElementById('reg-observaciones').value.trim();
+      const dtVal = document.getElementById('reg-datetime').value;
+
+      const selectedTags = Array.from(document.querySelectorAll('.quick-tag.active')).map(el => el.textContent.trim());
+      const tagsPrefix = selectedTags.length > 0 ? `[${selectedTags.join(' • ')}] ` : '';
+      const observaciones = `${tagsPrefix}${rawObs}`.trim();
+
+      let fechaFormateada = 'Hoy';
+      if (dtVal) {
+        const d = new Date(dtVal);
+        fechaFormateada = `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+      }
+
+      const newReport = {
+        id: Date.now(),
+        sumario,
+        comisaria,
+        lat: registerCoords.lat,
+        lng: registerCoords.lng,
+        barrio,
+        interseccion,
+        tipo,
+        franja,
+        fechaHora: fechaFormateada,
+        daysAgo: 0,
+        oficial,
+        observaciones,
+        intensidad: 1.0
+      };
+
+      incidentsData.unshift(newReport);
+
+      // Resetear formulario y cerrar drawer
+      document.getElementById('reg-observaciones').value = '';
+      document.querySelectorAll('.quick-tag.active').forEach(btn => toggleQuickTag(btn));
+      toggleRegisterDrawer(false);
+
+      // Actualizar tablero completo y volar al punto cargado
+      resetFilters();
+      if (map) {
+        map.flyTo([newReport.lat, newReport.lng], 15, { duration: 0.9 });
+      }
+
+      showToast(`${newReport.sumario} • ${newReport.tipo}`, `${newReport.comisaria} • ${newReport.oficial}`);
+    }
+
+    function showToast(title, desc) {
+      const toast = document.getElementById('toast-alert');
+      document.getElementById('toast-title').textContent = title;
+      document.getElementById('toast-desc').textContent = desc;
+
+      toast.classList.remove('translate-y-24', 'opacity-0');
+      setTimeout(() => {
+        toast.classList.add('translate-y-24', 'opacity-0');
+      }, 4500);
+    }
+
+    function updateClock() {
+      const now = new Date();
+      const clockEl = document.getElementById('live-clock');
+      if (clockEl) {
+        clockEl.textContent = now.toLocaleTimeString('es-AR', { hour12: false }) + ' ART';
+      }
+    }
+
+    // Arranque seguro al cargar DOM y ventana
+    let appInitialized = false;
+    function bootApp() {
+      if (appInitialized) return;
+      appInitialized = true;
+      try {
+        if (typeof lucide !== 'undefined') {
+          lucide.createIcons();
+        }
+        initMap();
+        updateClock();
+        setInterval(updateClock, 1000);
+      } catch (e) {
+        console.error('Error iniciando S.I.P. Lomas:', e);
+      }
+    }
+
+    document.addEventListener('DOMContentLoaded', bootApp);
+    window.addEventListener('load', bootApp);
+  </script>
+</body>
+</html>
